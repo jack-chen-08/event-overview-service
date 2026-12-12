@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>活动总览与推进 · EVT-01</title>
+<style>
+  :root{--ink:#1a1a1a;--mute:#6b6b6b;--line:#e6e4e0;--bg:#faf9f7;--accent:#2f5d50;--warn:#b3402f}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+  header{padding:18px 24px;border-bottom:1px solid var(--line);background:#fff;display:flex;gap:16px;align-items:baseline}
+  h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.02em}
+  .mute{color:var(--mute);font-size:12px}
+  main{display:grid;grid-template-columns:minmax(520px,1fr) 360px;gap:0;min-height:calc(100vh - 59px)}
+  .left{padding:16px 20px;border-right:1px solid var(--line)}
+  .right{padding:16px 20px;background:#fff}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line)}
+  th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+  th{background:#f4f2ee;font-weight:600;color:#3a3a3a;white-space:nowrap}
+  tr.sel td{background:#eef4f1}
+  tbody tr{cursor:pointer}
+  .tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#ece9e3;color:#4a4a4a}
+  .tag.warn{background:#f7e2dd;color:var(--warn)}
+  .tag.ok{background:#e2efe9;color:var(--accent)}
+  .num{font-variant-numeric:tabular-nums}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 16px}
+  .card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff}
+  .card b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .card span{font-size:12px;color:var(--mute)}
+  h2{font-size:13px;margin:18px 0 8px;color:#3a3a3a;letter-spacing:.04em}
+  .gantt{border:1px solid var(--line);background:#fff;padding:10px;overflow-x:auto}
+  .row{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:8px;margin:4px 0}
+  .track{position:relative;height:16px;background:#f4f2ee;border-radius:3px}
+  .bar{position:absolute;top:2px;height:12px;border-radius:3px;background:var(--accent)}
+  .bar.done{background:#b9c9c3}
+  .bar.overdue{background:var(--warn)}
+  .drill{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:underline dotted}
+  .hint{font-size:12px;color:var(--mute);background:#fff;border:1px dashed var(--line);padding:8px;border-radius:6px}
+  ul{padding-left:16px;margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>活动总览与推进</h1>
+  <span class="mute">总表 · 单场首页 · 任务表 · 甘特：四个视图读同一套聚合接口</span>
+</header>
+<main>
+  <section class="left">
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <select id="f-city"><option value="">全部城市</option></select>
+      <select id="f-role"><option value="">全部角色</option><option value="host">我方主办</option><option value="cohost">我方协办</option></select>
+      <input id="f-from" type="date" title="起始日期"><input id="f-to" type="date" title="结束日期">
+      <span class="mute" id="sum"></span>
+    </div>
+    <table>
+      <thead><tr><th>活动</th><th>举办时间</th><th>阶段</th><th>下一待办</th><th>逾期项</th><th>待兑现权益</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <h2>甘特（与任务表同源）</h2>
+    <div class="gantt" id="gantt"></div>
+  </section>
+  <aside class="right">
+    <h2>单场首页 <span class="mute" id="home-title"></span></h2>
+    <div class="cards" id="cards"></div>
+    <div id="next"></div>
+    <h2>合作进展（EVT-02 模块提供，本单读桩）</h2>
+    <div id="coop" class="mute"></div>
+    <h2>任务表</h2>
+    <div id="tasks"></div>
+  </aside>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let state = {events: [], sel: null};
+
+async function loadEvents(){
+  const p = new URLSearchParams();
+  const c=$('#f-city').value, r=$('#f-role').value, f=$('#f-from').value, t=$('#f-to').value;
+  if(c)p.set('city',c); if(r)p.set('our_role',r); if(f)p.set('date_from',f); if(t)p.set('date_to',t);
+  const j = await (await fetch('/api/events?'+p)).json();
+  state.events = j.items;
+  $('#sum').textContent = `共 ${j.items.length} 场 · 统计日 ${j.today}`;
+  for(const city of new Set(j.items.map(e=>e.city))){
+    if(![...$('#f-city').options].some(o=>o.value===city)) $('#f-city').add(new Option(city,city));
+  }
+  $('#rows').innerHTML = j.items.map(e=>`
+    <tr data-id="${e.id}" class="${state.sel===e.id?'sel':''}">
+      <td>${e.title}</td>
+      <td class="num">${e.event_date ?? '<span class="tag">档期待定</span>'}</td>
+      <td><span class="tag">${({draft:'草稿',preparing:'筹备中',ongoing:'举办中',wrapping:'收尾中',archived:'已归档',cancelled:'已取消'})[e.state]||e.state}</span></td>
+      <td>${e.next_pending_title ?? '<span class="mute">—</span>'}<br><span class="mute">${e.next_pending_due??''}</span></td>
+      <td class="num">${e.overdue_total ? `<span class="tag warn">${e.overdue_total}</span>` : '0'}</td>
+      <td class="num">${e.benefits_pending}</td>
+    </tr>`).join('');
+  document.querySelectorAll('#rows tr').forEach(tr=>tr.onclick=()=>select(+tr.dataset.id));
+  if(!state.sel && j.items.length) select(j.items[0].id);
+  else if(state.sel) select(state.sel);
+}
+
+async function select(id){
+  state.sel = id;
+  document.querySelectorAll('#rows tr').forEach(tr=>tr.classList.toggle('sel', +tr.dataset.id===id));
+  const [home, tasks, gantt] = await Promise.all([
+    fetch(`/api/events/${id}`).then(r=>r.json()),
+    fetch(`/api/events/${id}/tasks`).then(r=>r.json()),
+    fetch(`/api/events/${id}/gantt`).then(r=>r.json()),
+  ]);
+  $('#home-title').textContent = home.event.title;
+  const c = home.counts;
+  $('#cards').innerHTML = `
+    <div class="card"><b>${c.tasks_open}</b><span>未完成待办</span></div>
+    <div class="card"><b>${c.tasks_overdue}</b><span>其中已逾期</span></div>
+    <div class="card"><b>${c.orgs}</b><span>参与组织</span></div>
+    <div class="card"><b>${c.leftover_open}</b><span>未处理遗留</span></div>`;
+  $('#next').innerHTML = home.next_step
+    ? `<div class="hint">下一步：<b>${home.next_step.title}</b> · 截止 ${home.next_step.due_date}</div>`
+    : `<div class="hint">${home.next_step_hint}</div>`;
+  $('#coop').innerHTML = `${home.cooperation.note} · 已确认组织 ${home.cooperation.orgs_confirmed} 家<br>
+    <span class="drill" onclick="drill(${id},'receivable')">我方待收 ${home.receivable.length} 项</span> ·
+    <span class="drill" onclick="drill(${id},'payable')">我方待交 ${home.payable.length} 项</span>`;
+  $('#tasks').innerHTML = `<ul>${tasks.items.map(t=>`<li>${t.title} · <span class="num">${t.due_date}</span>${t.done?' <span class="tag ok">已完成</span>':''}</li>`).join('')}</ul>`;
+  renderGantt(gantt.bars, gantt.axis);
+}
+
+function renderGantt(bars, axis){
+  if(!bars || !bars.length){ $('#gantt').textContent='暂无任务'; return; }
+  const today = new Date();
+  const head = axis ? `<div class="row" style="margin-bottom:6px"><div></div>
+      <div class="mute" style="display:flex;justify-content:space-between">
+        <span>${axis.from}</span><span>${axis.days} 天</span><span>${axis.to}</span></div></div>` : '';
+  $('#gantt').innerHTML = head + bars.map(b=>{
+    const late = !b.done && new Date(b.end) < today;
+    return `<div class="row" title="${b.start} → ${b.end}"><div class="mute">${b.title}</div>
+      <div class="track"><div class="bar ${b.done?'done':''} ${late?'overdue':''}"
+        style="left:${b.offset_pct}%;width:${b.width_pct}%"></div></div></div>`;
+  }).join('');
+}
+
+async function drill(id, kind){
+  const j = await (await fetch(`/api/events/${id}/${kind}`)).json();
+  alert(`${kind==='receivable'?'我方待收':'我方待交'}（${j.items.length} 项）\n` +
+        j.items.map(i=>`· ${i.item} ${i.amount} 元，${i.due}`).join('\n'));
+}
+
+['#f-city','#f-role','#f-from','#f-to'].forEach(s=>$(s).addEventListener('change', loadEvents));
+loadEvents();
+</script>
+</body>
+</html>

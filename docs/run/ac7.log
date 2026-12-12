@@ -1,0 +1,13 @@
+$ curl -s http://127.0.0.1:8063/api/events/1/gantt   # 数据契约
+axis from 2026-11-28 to 2026-12-18；bars: 11 offset 0% w35% / 12 offset 45% w25% / 13 offset 80% w20%
+
+$ 截图（Playwright 1440x980, dpr2）
+docs/screenshots/overview.png      总表 + 单场首页 + 甘特（全页）
+docs/screenshots/gantt.png         甘特单独
+docs/screenshots/event-home-cohost.png  切到「新品发布巡展」（我方协办）后的首页
+
+$ 版面实测（DOM 取条状位置，相对 track 宽度 859px）
+确认场地合同 left 0.0   width 300.6  = 0% / 35%
+物料下单     left 386.5 width 214.8  = 45% / 25%
+签到台演练   left 687.2 width 171.8  = 80% / 20%
+=> 三条左偏移单调递增且与 start_date 一致，无重叠、无溢出；甘特区高度 120.75px，无空白块
